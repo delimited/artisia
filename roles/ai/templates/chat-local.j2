@@ -1,0 +1,36 @@
+#!/bin/sh
+# Managed by Ansible (roles/ai). Open WebUI on the local models in Docker
+# Model Runner, for trying models side by side in a browser.
+#   chat-local          start it (if needed) and open the browser
+#   chat-local update   pull a newer Open WebUI image, then start
+#   chat-local stop     stop it; chats stay in {{ ai_webui_data_dir }}
+set -eu
+
+url=http://127.0.0.1:{{ ai_webui_port }}
+compose() { docker compose -f /etc/open-webui/compose.yaml "$@"; }
+
+case "${1:-}" in
+    "") ;;
+    update) compose pull ;;
+    stop) compose down; exit 0 ;;
+    *) echo "usage: chat-local [update|stop]" >&2; exit 2 ;;
+esac
+
+# As in claude-local: bring up Docker and the runner, and reapply the model
+# settings in case the runner restarted since Docker did.
+docker info >/dev/null
+/usr/local/sbin/docker-model-configure
+compose up -d
+
+# The first start runs migrations and downloads an embedding model.
+echo "Waiting for Open WebUI at $url ..."
+i=0
+until curl -fs -o /dev/null "$url/health"; do
+    i=$((i + 1))
+    if [ "$i" -ge 300 ]; then
+        echo "Open WebUI didn't come up; see 'docker logs open-webui'" >&2
+        exit 1
+    fi
+    sleep 1
+done
+xdg-open "$url" >/dev/null 2>&1 || echo "Open $url"

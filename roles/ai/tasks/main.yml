@@ -133,6 +133,31 @@
     dest: /usr/local/bin/claude-local
     mode: "0755"
 
+# Open WebUI runs as root in its container, so root owns its data.
+- name: Create the Open WebUI data directory
+  ansible.builtin.file:
+    path: "{{ ai_webui_data_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Create the Open WebUI config directory
+  ansible.builtin.file:
+    path: /etc/open-webui
+    state: directory
+    mode: "0755"
+
+- name: Install the Open WebUI compose file
+  ansible.builtin.template:
+    src: open-webui-compose.j2
+    dest: /etc/open-webui/compose.yaml
+    mode: "0644"
+
+- name: Install chat-local (Open WebUI on the local models)
+  ansible.builtin.template:
+    src: chat-local.j2
+    dest: /usr/local/bin/chat-local
+    mode: "0755"
+
 - name: Install the Model Runner settings service
   ansible.builtin.copy:
     dest: /etc/systemd/system/docker-model-configure.service

@@ -1,0 +1,33 @@
+# Managed by Ansible (roles/ai). Started and stopped by chat-local.
+name: open-webui
+services:
+  open-webui:
+    image: {{ ai_webui_image }}
+    container_name: open-webui
+    # No restart policy: Docker starts on demand, and Open WebUI should only
+    # run while it's wanted, not whenever something else wakes Docker.
+    # Login is off, so publish on loopback only.
+    ports:
+      - "127.0.0.1:{{ ai_webui_port }}:8080"
+    # The runner also listens on the docker0 gateway, which host-gateway
+    # resolves to, so no host networking is needed.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      # The OpenAI API rather than the Ollama one, so requests use the
+      # context size and GPU split from ai_model_configs instead of Open
+      # WebUI's num_ctx options.
+      OPENAI_API_BASE_URL: http://host.docker.internal:12434/engines/v1
+      OPENAI_API_KEY: not-needed
+      ENABLE_OLLAMA_API: "false"
+      WEBUI_AUTH: "false"
+      # Each of these is an extra request to the model after every reply,
+      # which on a local model slows things down and skews comparisons.
+      ENABLE_FOLLOW_UP_GENERATION: "false"
+      ENABLE_TAGS_GENERATION: "false"
+      ENABLE_AUTOCOMPLETE_GENERATION: "false"
+      ANONYMIZED_TELEMETRY: "false"
+      DO_NOT_TRACK: "true"
+      SCARF_NO_ANALYTICS: "true"
+    volumes:
+      - {{ ai_webui_data_dir }}:/app/backend/data

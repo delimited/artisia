@@ -140,6 +140,7 @@ docker model pull ai/laguna-xs-2.1:q4_K_M
 cd ~/src/some-project
 claude-local                         # Claude Code on Laguna (allow 20–30 s for the first response)
 claude-local -p "make test_foo pass" # one-off, non-interactive
+chat-local                           # Open WebUI in the browser, for trying and comparing models
 
 # Checking on it
 docker model ps                      # is a model loaded, and until when
@@ -238,6 +239,30 @@ reapply the settings with `sudo systemctl restart docker-model-configure`.
 
 ### Chatting
 
+For trying models out and comparing them, use Open WebUI in the browser with **`chat-local`**, which the `ai` role installs:
+
+```bash
+chat-local          # start Open WebUI (if needed) and open http://127.0.0.1:3000
+chat-local stop     # stop it; chats are kept
+chat-local update   # pull a newer Open WebUI, then start
+```
+
+The model picker lists every pulled model (`docker model ls`), and *+* next to it runs two models side by side
+on the same prompt. Some details:
+
+- **It starts on demand.** It runs only after `chat-local` (no restart policy), like Docker itself. The first start
+  pulls the image (about 5 GB, on root) and takes about 30 s; later starts take a few seconds.
+- **No login**: it's single-user and published on 127.0.0.1 only. Chats and settings are in `/home/open-webui`
+  (`ai_webui_data_dir`), so they survive reinstalls.
+- **It uses the runner's OpenAI-compatible API**, so a model gets the context size and GPU split from `ai_model_configs`.
+  A model that isn't in there loads with the runner's defaults (every layer on the GPU), so a big one fails to load.
+  Set it by hand first (see [Model settings](#model-settings-context-size-and-gpu-split)).
+- **Fewer background requests:** follow-up suggestions, tags and autocomplete are turned off, because each one is
+  another request to the model after every reply. Chat titles are still generated. These defaults only apply
+  on the first start; after that, change them in *Admin Panel → Settings → Interface*.
+
+Or from the terminal:
+
 ```bash
 docker model run ai/laguna-xs-2.1:q4_K_M "Write a bash one-liner that lists the 10 largest files under /var"
 docker model run ai/laguna-xs-2.1:q4_K_M      # interactive chat; /bye to quit
@@ -310,7 +335,8 @@ list (extrepo name in brackets). If a vendor rotates its key, run `sudo extrepo 
 |---|---|
 | OpenJDK 25, Maven, Ptyxis (default terminal), ansible-lint, Stow, gitleaks | Debian main |
 | NVIDIA driver (production branch, open kernel modules) | developer.download.nvidia.com (`nvidia-cuda`), pinned to `nvidia_driver_branch` |
-| Docker CE, Docker Model Runner | download.docker.com (`docker-ce`) |
+| Docker CE, Docker Compose, Docker Model Runner | download.docker.com (`docker-ce`) |
+| Open WebUI (`chat-local`) | ghcr.io/open-webui/open-webui, `main` tag, pulled on first start |
 | NVIDIA Container Toolkit | developer.download.nvidia.com (`nvidia-cuda`) |
 | VS Code | packages.microsoft.com (`vscode`) |
 | Claude Desktop | downloads.claude.ai (`anthropic-claude-desktop`) |

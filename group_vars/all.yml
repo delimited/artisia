@@ -49,6 +49,7 @@ docker_packages:
   - docker-ce
   - docker-ce-cli
   - containerd.io
+  - docker-compose-plugin   # 'docker compose', used by chat-local
   - docker-buildx-plugin
   - docker-compose-plugin
 
@@ -71,6 +72,11 @@ ai_model_configs:
     runtime_flags: [--n-cpu-moe, "26"]
 # The model claude-local runs Claude Code against. Must be in ai_model_configs.
 ai_claude_model: ai/laguna-xs-2.1:q4_K_M
+# Open WebUI, started by chat-local. 'main' is its release tag; 'chat-local
+# update' pulls a newer one. Chats live on /home like the models.
+ai_webui_image: ghcr.io/open-webui/open-webui:main
+ai_webui_port: 3000
+ai_webui_data_dir: /home/open-webui
 
 # --- devtools ---
 devtools_packages:
