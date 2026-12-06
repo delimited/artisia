@@ -138,7 +138,7 @@ What limits the choice (as of December 2026):
 - **12 GB of VRAM.** Dense models of 20B or more slow down badly once they spill out of VRAM.
   Mixture-of-experts models that use about 3B parameters per token tolerate spilling well.
 - **62 GB of RAM**, of which about 15 GB should stay free for the desktop and IDE.
-- **Free space on the root LV**, where Docker keeps the models.
+- **Disk space:** models are stored on `/home` (see below), which has plenty.
 
 | Model | Q4 size | Notes |
 |---|---|---|
@@ -163,7 +163,12 @@ docker model ls                                # what's downloaded
 docker model rm ai/gemma4:12b                  # delete one
 ```
 
-Models are stored in a Docker volume on the root LV, so a reinstall loses them. Pull them again afterwards.
+Models are stored in `/home/docker-model-runner` (`ai_models_dir`), not on the small root LV.
+The `ai` role makes the runner's `docker-model-runner-models` volume a bind to that directory.
+Because `/home` survives reinstalls, so do the models: after a reinstall, the playbook points a new volume
+at the same directory and `docker model ls` lists them again.
+The files there belong to the container's `modelrunner` user (uid 995), so manage models with `docker model`
+rather than editing the directory.
 
 ### Context size
 

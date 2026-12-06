@@ -26,7 +26,69 @@
 - name: Set up the CUDA Model Runner
   when: ai_nvidia_loaded.stat.exists
   block:
+    # Models are large and root has little room, so they live on /home, which
+    # also survives reinstalls. install-runner has no option for this, but it
+    # reuses an existing docker-model-runner-models volume, so make that a
+    # bind to ai_models_dir first. No owner here: the container runs as
+    # modelrunner, and Docker chowns an empty volume to it on first mount.
+    - name: Create the model store
+      ansible.builtin.file:
+        path: "{{ ai_models_dir }}"
+        state: directory
+        mode: "0755"
+
     # Read-only, so it runs in check mode too. This starts Docker via its socket.
+    # Prints "<no value>|..." for a plain volume, and fails if there's none.
+    - name: Check where the model store volume points
+      ansible.builtin.command: >-
+        docker volume inspect --format
+        {% raw %}'{{.Options.device}}|{{.Mountpoint}}'{% endraw %}
+        docker-model-runner-models
+      register: ai_models_volume
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # A plain volume appears if the runner was set up outside this role:
+    # 'docker model' installs one on first use, e.g. after a reinstall
+    # before the playbook has run.
+    - name: Move the model store to {{ ai_models_dir }}
+      when: ai_models_volume.rc != 0 or ai_models_volume.stdout.split('|')[0] != ai_models_dir
+      vars:
+        ai_models_device: "{{ ai_models_volume.stdout.split('|')[0] }}"
+        ai_models_source: >-
+          {{ ai_models_volume.stdout.split('|')[1] if ai_models_device == '<no value>' else ai_models_device }}
+      block:
+        # The volume can't be removed while the runner uses it. Harmless when
+        # there's no runner.
+        - name: Remove the Model Runner
+          ansible.builtin.command: docker model uninstall-runner
+          changed_when: true
+
+        # Ownership has to come across too: Docker only chowns a volume to
+        # modelrunner when it's empty on first mount.
+        - name: Copy models from the old volume
+          ansible.builtin.shell: >-
+            cp -a {{ ai_models_source | trim | quote }}/. {{ ai_models_dir | quote }}/ &&
+            chown --reference={{ ai_models_source | trim | quote }} {{ ai_models_dir | quote }}
+          when: ai_models_volume.rc == 0
+          changed_when: true
+
+        - name: Remove the old model store volume
+          ansible.builtin.command: docker volume rm docker-model-runner-models
+          when: ai_models_volume.rc == 0
+          changed_when: true
+
+        # The labels are the ones install-runner gives the volume it creates.
+        - name: Create the model store volume on {{ ai_models_dir }}
+          ansible.builtin.command: >-
+            docker volume create --driver local
+            --opt type=none --opt o=bind --opt device={{ ai_models_dir | quote }}
+            --label com.docker.desktop.service=model-runner
+            --label com.docker.model-runner.role=model-storage
+            docker-model-runner-models
+          changed_when: true
+
     - name: Check which Model Runner image is installed
       ansible.builtin.command: >-
         docker inspect --format {% raw %}'{{.Config.Image}}'{% endraw %} docker-model-runner
@@ -36,7 +98,8 @@
       check_mode: false
 
     # Ask for CUDA explicitly rather than rely on --gpu auto's detection.
-    # /var/lib/docker is on the root LV, so a reinstall starts without it.
+    # /var/lib/docker is on the root LV, so a reinstall starts without the
+    # runner, though the models on /home are still there.
     - name: Install the CUDA Model Runner
       ansible.builtin.command: docker model install-runner --gpu cuda
       when: ai_runner_image.rc != 0
