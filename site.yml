@@ -16,6 +16,7 @@
     - { role: nvidia, tags: [nvidia] }
     - { role: java, tags: [java] }
     - { role: docker, tags: [docker] }
+    - { role: ai, tags: [ai] }
     - { role: devtools, tags: [devtools] }
     - { role: dotfiles, tags: [dotfiles] }
     - { role: desktop, tags: [desktop] }

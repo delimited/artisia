@@ -98,7 +98,7 @@ ansible-playbook site.yml -K --tags java     # one role
 ansible-playbook site.yml -K --check --diff  # dry run
 ```
 
-Roles: `base`, `nvidia`, `java`, `docker`, `devtools`, `dotfiles`, `desktop`
+Roles: `base`, `nvidia`, `java`, `docker`, `ai`, `devtools`, `dotfiles`, `desktop`
 (plus `extrepo`, which the others import to add their apt repos).
 Package lists live in `group_vars/all.yml`. That's usually the only file to edit.
 GNOME defaults (dark style, window buttons, enabled extensions, terminal fonts) are in `gnome_settings` there.
@@ -106,6 +106,17 @@ They're system-wide defaults, so anything you change in Settings wins.
 To find a setting's name, change it in Settings while running `dconf watch /`.
 
 Docker starts on first use rather than at boot (`docker.socket`), so containers with a restart policy only come back after the first `docker` command.
+
+Local models run on the NVIDIA GPU (12 GB VRAM) through Docker Model Runner. Models come from Docker Hub's `ai/` namespace or Hugging Face (`hf.co/...`) and are kept in a Docker volume, so they don't survive a reinstall.
+The dGPU stays powered while a model is loaded.
+
+```bash
+docker model pull ai/qwen3          # download a model
+docker model run ai/qwen3 "hello"   # one-off prompt (drop the prompt for a chat)
+docker model ls                     # downloaded models
+docker model ps                     # models loaded right now
+curl localhost:12434/engines/v1/models   # OpenAI-compatible API for other tools
+```
 
 Boot shows a Plymouth splash (the Lenovo logo and a spinner) with the GRUB menu hidden: hold Esc right after the logo appears to get the menu.
 
@@ -128,7 +139,8 @@ list (extrepo name in brackets). If a vendor rotates its key, run `sudo extrepo 
 |---|---|
 | OpenJDK 25, Maven, Ptyxis (default terminal), ansible-lint, Stow, gitleaks | Debian main |
 | NVIDIA driver (production branch, open kernel modules) | developer.download.nvidia.com (`nvidia-cuda`), pinned to `nvidia_driver_branch` |
-| Docker CE | download.docker.com (`docker-ce`) |
+| Docker CE, Docker Model Runner | download.docker.com (`docker-ce`) |
+| NVIDIA Container Toolkit | developer.download.nvidia.com (`nvidia-cuda`) |
 | VS Code | packages.microsoft.com (`vscode`) |
 | Claude Desktop | downloads.claude.ai (`anthropic-claude-desktop`) |
 | Claude Code CLI | downloads.claude.ai, stable channel (`anthropic-claude-code`) |

@@ -1,0 +1,50 @@
+---
+# Docker Model Runner serves models with llama.cpp from a container Docker
+# manages itself (docker-model-runner), with an OpenAI-compatible API on
+# localhost:12434. The NVIDIA Container Toolkit gives that container the GPU.
+# It's in the nvidia-cuda repo the nvidia role adds, so extrepo's separate
+# nvidia-docker repo isn't needed.
+- name: Install Docker Model Runner and the NVIDIA Container Toolkit
+  ansible.builtin.apt:
+    name: "{{ ai_packages }}"
+    state: present
+
+# Creating the runner fails while the NVIDIA module isn't loaded, which is
+# the case on a fresh install until the reboot (and MOK enrolment).
+- name: Check the NVIDIA module is loaded
+  ansible.builtin.stat:
+    path: /proc/driver/nvidia/version
+  register: ai_nvidia_loaded
+
+- name: The CUDA Model Runner needs the NVIDIA driver
+  ansible.builtin.debug:
+    msg: >-
+      The NVIDIA module isn't loaded, so the Model Runner wasn't set up.
+      Reboot (enrolling the MOK if asked), then rerun with --tags ai.
+  when: not ai_nvidia_loaded.stat.exists
+
+- name: Set up the CUDA Model Runner
+  when: ai_nvidia_loaded.stat.exists
+  block:
+    # Read-only, so it runs in check mode too. This starts Docker via its socket.
+    - name: Check which Model Runner image is installed
+      ansible.builtin.command: >-
+        docker inspect --format {% raw %}'{{.Config.Image}}'{% endraw %} docker-model-runner
+      register: ai_runner_image
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    # Ask for CUDA explicitly rather than rely on --gpu auto's detection.
+    # /var/lib/docker is on the root LV, so a reinstall starts without it.
+    - name: Install the CUDA Model Runner
+      ansible.builtin.command: docker model install-runner --gpu cuda
+      when: ai_runner_image.rc != 0
+      changed_when: true
+
+    - name: Switch the Model Runner to the CUDA image
+      ansible.builtin.command: docker model reinstall-runner --gpu cuda
+      when:
+        - ai_runner_image.rc == 0
+        - "'cuda' not in ai_runner_image.stdout"
+      changed_when: true
