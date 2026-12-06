@@ -156,6 +156,7 @@ If something's wrong:
 | `not enough GPU memory to load the model (CUDA)` | The model's settings weren't applied. Run `sudo systemctl restart docker-model-configure` (`claude-local` also does this itself) |
 | Claude Code warns the model is unrecognized and assumes 1M tokens | You ran `claude` or `docker model launch claude`, not `claude-local` |
 | Claude Code exits saying input is needed with `--print` | Same: `docker model launch claude` doesn't work; use `claude-local` |
+| A reply fails in Open WebUI; `docker model logs` shows `cudaMalloc failed: out of memory` | Another model is still loaded. `docker model unload --all`, then try again |
 | Responses very slow, `nvidia-smi` shows nothing | It's running on the CPU. Check `docker model logs`, then rerun `--tags ai` |
 | Changing the model, context size or GPU split | Edit `ai_model_configs` / `ai_claude_model` in `group_vars/all.yml` and rerun `--tags ai`. See [Model settings](#model-settings-context-size-and-gpu-split) |
 
@@ -247,8 +248,12 @@ chat-local stop     # stop it; chats are kept
 chat-local update   # pull a newer Open WebUI, then start
 ```
 
-The model picker lists every pulled model (`docker model ls`), and *+* next to it runs two models side by side
-on the same prompt. Some details:
+The model picker lists every pulled model (`docker model ls`). Some details:
+
+- **One model at a time.** Only one model fits in the 12 GB of VRAM (Laguna takes about 11 GB, and so does
+  Gemma at its default 128K context). The runner doesn't unload one model to make room for another; the reply
+  just fails. Unload before switching with `docker model unload --all`, or wait 5 idle minutes. For the same reason,
+  *+* (two models side by side on one prompt) doesn't work with these models: compare them one after the other.
 
 - **It starts on demand.** It runs only after `chat-local` (no restart policy), like Docker itself. The first start
   pulls the image (about 5 GB, on root) and takes about 30 s; later starts take a few seconds.
