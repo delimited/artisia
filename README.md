@@ -131,7 +131,7 @@ and the first prompt to a model is slow while it loads.
 The main model is Poolside's [Laguna XS 2.1](https://poolside.ai/blog/introducing-laguna-xs-2-1)
 (`ai/laguna-xs-2.1`). It's for executing engineering tasks that a bigger cloud model has planned.
 It's a mixture-of-experts model built for agentic coding: 33B parameters, of which about 3B are used per token.
-Its Q4_K_M build is 20.3 GB, so about 12 GB sits on the GPU and the rest in system RAM.
+Its Q4_K_M build is 20.3 GB, so about 10 GB sits on the GPU and the rest in system RAM (see Model settings below).
 
 What limits the choice (as of December 2026):
 
@@ -170,16 +170,39 @@ at the same directory and `docker model ls` lists them again.
 The files there belong to the container's `modelrunner` user (uid 995), so manage models with `docker model`
 rather than editing the directory.
 
-### Context size
+### Model settings (context size and GPU split)
 
-An executor works through a plan over many steps, so it needs a large context window: 32K tokens or more.
-The context cache uses VRAM, which pushes more of the model into system RAM. Set the context size per model:
+Docker Model Runner tries to put every layer of a model on the GPU. A model bigger than the 12 GB of VRAM
+then fails with `not enough GPU memory to load the model (CUDA)`. For mixture-of-experts models such as Laguna,
+the fix is llama.cpp's `--n-cpu-moe N`, which keeps the expert weights of the first N layers in system RAM.
+
+An executor also needs a large context window (32K tokens or more), because it works through a plan over many steps.
+The context cache takes VRAM too.
+
+The runner forgets these settings whenever it restarts, which happens at every reboot.
+So they live in `ai_model_configs` in `group_vars/all.yml`, and a `docker-model-configure` service applies them
+each time Docker starts. Laguna's entry:
+
+| Setting | Value | Result |
+|---|---|---|
+| `context_size` | 65536 | Room for an agent harness's own prompt (Claude Code's tool definitions are about 20K tokens) |
+| `runtime_flags` | `--n-cpu-moe 26` (of 40 layers) | 11.1 GB VRAM, about 61 tokens/s generating |
+| (for comparison) | 32K context with `--n-cpu-moe 24` | 10.7 GB VRAM, about 65 tokens/s |
+| (for comparison) | `--cpu-moe` (all experts in RAM) | 3.2 GB VRAM, about 46 tokens/s |
+| (for comparison) | `--n-cpu-moe 24` at 64K, or 21 at 32K | doesn't fit, fails to load |
+
+To tune a model or try a new one, set it by hand first. Then copy what works into `ai_model_configs` and rerun
+`ansible-playbook site.yml -K --tags ai`.
 
 ```bash
-docker model configure --context-size 32768 ai/laguna-xs-2.1:q4_K_M
+docker model unload ai/laguna-xs-2.1:q4_K_M
+docker model configure --context-size 131072 ai/laguna-xs-2.1:q4_K_M -- --n-cpu-moe 30   # e.g. trying 128K (untested)
+docker model configure show ai/laguna-xs-2.1:q4_K_M      # current settings ([] means none)
 ```
 
-Raise it if long tasks lose track of the plan. Lower it if responses get too slow.
+A bigger context needs a larger N. Lower N until the model fails to load, then go back up a step.
+If a model in `ai_model_configs` was pulled after Docker started, or the runner was restarted on its own,
+reapply the settings with `sudo systemctl restart docker-model-configure`.
 
 ### Chatting
 
@@ -217,7 +240,7 @@ nvidia-smi                                     # check the model really is on th
 
 The dGPU stays powered while a model is loaded, which matters on battery. Unload models when you're done with them.
 
-With Laguna loaded, `nvidia-smi` should show about 11–12 GB in use. If it shows nothing while the model answers,
+With Laguna loaded, `nvidia-smi` should show about 11.1 GB in use. If it shows nothing while the model answers,
 the model is running entirely on the CPU. `docker model logs` should say why, and rerunning
 `ansible-playbook site.yml -K --tags ai` reinstalls the CUDA runner. Do the same if `docker model status` says the runner is missing.
 

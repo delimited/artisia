@@ -1,0 +1,23 @@
+#!/bin/sh
+# Managed by Ansible (roles/ai). Settings come from ai_model_configs.
+# Docker Model Runner keeps 'docker model configure' settings in memory only,
+# so they're lost whenever the runner restarts. This reapplies them.
+set -u
+
+# Wait on the HTTP port: 'docker model status' and friends reinstall the
+# runner if it's missing, which this shouldn't trigger.
+i=0
+until curl -fsS -o /dev/null http://localhost:12434/models; do
+    i=$((i + 1))
+    if [ "$i" -ge 90 ]; then
+        echo "Docker Model Runner isn't answering on :12434; settings not applied"
+        exit 0
+    fi
+    sleep 1
+done
+
+# A model that isn't pulled yet is silently skipped by the runner.
+{% for m in ai_model_configs %}
+docker model configure --context-size {{ m.context_size }} {{ m.model | quote }}{% if m.runtime_flags | default([]) %} -- {{ m.runtime_flags | map('quote') | join(' ') }}{% endif %}
+
+{% endfor %}

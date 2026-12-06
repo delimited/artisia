@@ -102,12 +102,65 @@
     # runner, though the models on /home are still there.
     - name: Install the CUDA Model Runner
       ansible.builtin.command: docker model install-runner --gpu cuda
+      register: ai_runner_install
       when: ai_runner_image.rc != 0
       changed_when: true
 
     - name: Switch the Model Runner to the CUDA image
       ansible.builtin.command: docker model reinstall-runner --gpu cuda
+      register: ai_runner_reinstall
       when:
         - ai_runner_image.rc == 0
         - "'cuda' not in ai_runner_image.stdout"
       changed_when: true
+
+# The runner always starts llama.cpp with -ngl 999 (every layer on the GPU),
+# so a model bigger than VRAM fails to load until it gets flags like
+# --n-cpu-moe. Those live only in the runner's memory, and 'docker model
+# package' can't store them, so a service reapplies ai_model_configs each
+# time Docker starts. The runner container (restart: always) comes up with
+# dockerd.
+- name: Install the Model Runner settings script
+  ansible.builtin.template:
+    src: docker-model-configure.j2
+    dest: /usr/local/sbin/docker-model-configure
+    mode: "0755"
+  register: ai_configure_script
+
+- name: Install the Model Runner settings service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker-model-configure.service
+    content: |
+      # Managed by Ansible
+      [Unit]
+      Description=Apply Docker Model Runner model settings
+      After=docker.service
+      PartOf=docker.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/local/sbin/docker-model-configure
+      TimeoutStartSec=180
+
+      [Install]
+      WantedBy=docker.service
+    mode: "0644"
+  register: ai_configure_unit
+
+- name: Enable the Model Runner settings service
+  ansible.builtin.systemd_service:
+    name: docker-model-configure.service
+    enabled: true
+    daemon_reload: "{{ ai_configure_unit is changed }}"
+
+# Also covers a runner (re)installed above, which starts without settings.
+# Skipped while the runner can't exist (no NVIDIA module yet).
+- name: Apply the Model Runner settings
+  ansible.builtin.systemd_service:
+    name: docker-model-configure.service
+    state: restarted
+  when:
+    - ai_nvidia_loaded.stat.exists
+    - ai_configure_script is changed or ai_configure_unit is changed
+      or ai_runner_install is changed or ai_runner_reinstall is changed

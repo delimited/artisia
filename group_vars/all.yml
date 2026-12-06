@@ -58,6 +58,17 @@ ai_packages:
   - nvidia-container-toolkit   # GPU access for containers, NVIDIA CUDA repo
 # Where Docker Model Runner keeps models: /home has the space and survives reinstalls.
 ai_models_dir: /home/docker-model-runner
+# Per-model settings, reapplied whenever Docker starts. The runner puts every
+# layer on the GPU, so models bigger than the 12 GB of VRAM need --n-cpu-moe N:
+# the expert weights of the first N layers stay in system RAM. Find N by
+# lowering it until the model fails to load, then going back up one step.
+ai_model_configs:
+  # 40 layers. 64K context leaves room for harness prompts (Claude Code's tool
+  # definitions alone are ~20K tokens). 26 -> 11.1 GB VRAM, ~61 tok/s; 24 doesn't
+  # fit at 64K. At 32K, 24 -> 10.7 GB, ~65 tok/s.
+  - model: ai/laguna-xs-2.1:q4_K_M
+    context_size: 65536
+    runtime_flags: [--n-cpu-moe, "26"]
 
 # --- devtools ---
 devtools_packages:
