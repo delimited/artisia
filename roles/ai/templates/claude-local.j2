@@ -1,0 +1,23 @@
+#!/bin/sh
+# Managed by Ansible (roles/ai). Claude Code against the local model in
+# Docker Model Runner instead of Anthropic's API. Arguments go to claude.
+set -eu
+
+# Docker starts on first use; any docker command brings up dockerd and the
+# runner container with it. Then reapply the model settings in case the
+# runner restarted since Docker did (cheap: a loaded model stays loaded).
+docker info >/dev/null
+/usr/local/sbin/docker-model-configure
+
+# 'docker model launch claude' sets only the first two of these, and doesn't
+# hand claude the terminal, so it falls into --print mode. Background tasks
+# and subagents would otherwise ask the runner for Haiku/Sonnet, which it
+# doesn't have. Claude Code doesn't know the model's window without being told.
+# The placeholder API key also disables claude.ai connectors in this session.
+export ANTHROPIC_BASE_URL=http://127.0.0.1:12434/anthropic
+export ANTHROPIC_API_KEY=sk-docker-model-runner
+export ANTHROPIC_DEFAULT_HAIKU_MODEL={{ ai_claude_model | quote }}
+export CLAUDE_CODE_SUBAGENT_MODEL={{ ai_claude_model | quote }}
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS={{ (ai_model_configs | selectattr('model', 'equalto', ai_claude_model) | first).context_size }}
+
+exec claude --model {{ ai_claude_model | quote }} "$@"

@@ -127,6 +127,12 @@
     mode: "0755"
   register: ai_configure_script
 
+- name: Install claude-local (Claude Code on the local model)
+  ansible.builtin.template:
+    src: claude-local.j2
+    dest: /usr/local/bin/claude-local
+    mode: "0755"
+
 - name: Install the Model Runner settings service
   ansible.builtin.copy:
     dest: /etc/systemd/system/docker-model-configure.service

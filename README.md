@@ -126,6 +126,38 @@ which the `ai` role installs. It's llama.cpp in a container Docker manages itsel
 you only deal with the `docker model` commands. The first `docker model` command after boot starts Docker,
 and the first prompt to a model is slow while it loads.
 
+### Quick reference
+
+The setup: a cloud model (Claude) plans the work. **`claude-local`** is Claude Code running on Laguna, a local
+model, and it executes the steps. Everything below is set up by the `ai` role, so rerun the playbook after a reinstall.
+
+```bash
+# Once, after a fresh install (models live on /home, so after a reinstall they're usually still there)
+ansible-playbook site.yml -K --tags ai
+docker model pull ai/laguna-xs-2.1:q4_K_M
+
+# Day to day
+cd ~/src/some-project
+claude-local                         # Claude Code on Laguna (allow 20–30 s for the first response)
+claude-local -p "make test_foo pass" # one-off, non-interactive
+
+# Checking on it
+docker model ps                      # is a model loaded, and until when
+nvidia-smi                           # about 11 GB in use while Laguna is loaded
+docker model configure show ai/laguna-xs-2.1:q4_K_M   # settings applied? ([] means no)
+docker model unload ai/laguna-xs-2.1:q4_K_M           # free the GPU and RAM, e.g. on battery
+```
+
+If something's wrong:
+
+| Symptom | Fix |
+|---|---|
+| `not enough GPU memory to load the model (CUDA)` | The model's settings weren't applied. Run `sudo systemctl restart docker-model-configure` (`claude-local` also does this itself) |
+| Claude Code warns the model is unrecognized and assumes 1M tokens | You ran `claude` or `docker model launch claude`, not `claude-local` |
+| Claude Code exits saying input is needed with `--print` | Same: `docker model launch claude` doesn't work; use `claude-local` |
+| Responses very slow, `nvidia-smi` shows nothing | It's running on the CPU. Check `docker model logs`, then rerun `--tags ai` |
+| Changing the model, context size or GPU split | Edit `ai_model_configs` / `ai_claude_model` in `group_vars/all.yml` and rerun `--tags ai`. See [Model settings](#model-settings-context-size-and-gpu-split) |
+
 ### Which model
 
 The main model is Poolside's [Laguna XS 2.1](https://poolside.ai/blog/introducing-laguna-xs-2-1)
@@ -211,22 +243,47 @@ docker model run ai/laguna-xs-2.1:q4_K_M "Write a bash one-liner that lists the 
 docker model run ai/laguna-xs-2.1:q4_K_M      # interactive chat; /bye to quit
 ```
 
-### Using it from agent tools
+### Claude Code on the local model (`claude-local`)
 
-Docker Model Runner only serves the model. For it to execute tasks, point an agent tool that supports
-tool calls at its OpenAI-compatible API: `http://localhost:12434/engines/v1`, with no API key.
-Use the model name that `docker model ls` shows.
+Docker Model Runner only serves the model. To have it execute tasks, run Claude Code against it with `claude-local`,
+which the `ai` role installs:
 
 ```bash
-curl http://localhost:12434/engines/v1/models
+cd ~/src/some-project
+claude-local                 # interactive, like claude
+claude-local -p "..."        # one-off, non-interactive (arguments go straight to claude)
+```
 
+It runs Claude Code with the model in `ai_claude_model` (Laguna). Before starting, it makes sure Docker and the
+runner are up and reapplies the model settings. It also sets the environment Claude Code needs for a local model:
+
+- `ANTHROPIC_BASE_URL` points at the runner's Anthropic-compatible API, with a placeholder `ANTHROPIC_API_KEY`.
+- `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` point at Laguna too. Otherwise background tasks
+  and subagents would ask the runner for Claude models it doesn't have.
+- `CLAUDE_CODE_MAX_CONTEXT_TOKENS` is the model's context size. Without it, Claude Code assumes 1M tokens.
+
+`docker model launch claude` does the first of these only. It also doesn't connect Claude Code to the terminal,
+so Claude Code falls into `--print` mode and exits.
+
+What to expect:
+
+- **Slow start:** the first response of a session takes 20–30 s. Laguna has to load (after 5 idle minutes it
+  unloads), and it reads Claude Code's own prompt (about 12K tokens of the 64K context) at about 800 tokens/s.
+  Later turns are quicker.
+- **Warnings at startup:** one says claude.ai connectors are disabled. That's because of the placeholder API key,
+  and only applies to this session. Another notice concerns auto mode. In auto mode, the permission checks also
+  run on Laguna, a much weaker judge than Claude, so prefer the default mode, which asks you before acting.
+- **Write tasks to suit a small model:** give it small, explicit steps with clear success criteria, such as
+  "make this test pass" or "run this command", and let the cloud model check the results.
+
+Other tools can use the OpenAI-compatible API at `http://localhost:12434/engines/v1` (no API key), with the model name
+that `docker model ls` shows:
+
+```bash
 curl http://localhost:12434/engines/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model": "ai/laguna-xs-2.1:q4_K_M", "messages": [{"role": "user", "content": "hello"}]}'
 ```
-
-Give it small, explicit steps with clear success criteria, such as "make this test pass" or "run this command".
-Let the cloud model check the results.
 
 ### Managing it
 

@@ -63,12 +63,14 @@ ai_models_dir: /home/docker-model-runner
 # the expert weights of the first N layers stay in system RAM. Find N by
 # lowering it until the model fails to load, then going back up one step.
 ai_model_configs:
-  # 40 layers. 64K context leaves room for harness prompts (Claude Code's tool
-  # definitions alone are ~20K tokens). 26 -> 11.1 GB VRAM, ~61 tok/s; 24 doesn't
-  # fit at 64K. At 32K, 24 -> 10.7 GB, ~65 tok/s.
+  # 40 layers. 64K context leaves room for harness prompts (Claude Code's own
+  # is ~12K tokens). 26 -> 11.1 GB VRAM, ~61 tok/s; 24 doesn't fit at 64K.
+  # At 32K, 24 -> 10.7 GB, ~65 tok/s.
   - model: ai/laguna-xs-2.1:q4_K_M
     context_size: 65536
     runtime_flags: [--n-cpu-moe, "26"]
+# The model claude-local runs Claude Code against. Must be in ai_model_configs.
+ai_claude_model: ai/laguna-xs-2.1:q4_K_M
 
 # --- devtools ---
 devtools_packages:
