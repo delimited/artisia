@@ -107,17 +107,6 @@ To find a setting's name, change it in Settings while running `dconf watch /`.
 
 Docker starts on first use rather than at boot (`docker.socket`), so containers with a restart policy only come back after the first `docker` command.
 
-Local models run on the NVIDIA GPU (12 GB VRAM) through Docker Model Runner. Models come from Docker Hub's `ai/` namespace or Hugging Face (`hf.co/...`) and are kept in a Docker volume, so they don't survive a reinstall.
-The dGPU stays powered while a model is loaded.
-
-```bash
-docker model pull ai/qwen3          # download a model
-docker model run ai/qwen3 "hello"   # one-off prompt (drop the prompt for a chat)
-docker model ls                     # downloaded models
-docker model ps                     # models loaded right now
-curl localhost:12434/engines/v1/models   # OpenAI-compatible API for other tools
-```
-
 Boot shows a Plymouth splash (the Lenovo logo and a spinner) with the GRUB menu hidden: hold Esc right after the logo appears to get the menu.
 
 Nothing checks for package updates in the background (the apt timers and GNOME Software's checks are off), so update by hand.
@@ -129,6 +118,103 @@ sudo apt update && sudo apt upgrade
 flatpak update
 fwupdmgr get-updates && fwupdmgr update
 ```
+
+## Local AI
+
+Models run on the NVIDIA GPU (RTX 3500 Ada, 12 GB VRAM) through [Docker Model Runner](https://docs.docker.com/ai/model-runner/),
+which the `ai` role installs. It's llama.cpp in a container Docker manages itself (`docker-model-runner`);
+you only deal with the `docker model` commands. The first `docker model` command after boot starts Docker,
+and the first prompt to a model is slow while it loads.
+
+### Which model
+
+The main model is Poolside's [Laguna XS 2.1](https://poolside.ai/blog/introducing-laguna-xs-2-1)
+(`ai/laguna-xs-2.1`). It's for executing engineering tasks that a bigger cloud model has planned.
+It's a mixture-of-experts model built for agentic coding: 33B parameters, of which about 3B are used per token.
+Its Q4_K_M build is 20.3 GB, so about 12 GB sits on the GPU and the rest in system RAM.
+
+What limits the choice (as of December 2026):
+
+- **12 GB of VRAM.** Dense models of 20B or more slow down badly once they spill out of VRAM.
+  Mixture-of-experts models that use about 3B parameters per token tolerate spilling well.
+- **62 GB of RAM**, of which about 15 GB should stay free for the desktop and IDE.
+- **Free space on the root LV**, where Docker keeps the models.
+
+| Model | Q4 size | Notes |
+|---|---|---|
+| **`ai/laguna-xs-2.1`** (33B, 3B active) | 20.3 GB | **Main model.** Built for agentic coding. SWE-bench Verified 70.9%, Terminal-Bench 2.0 37.5% (vendor-reported). |
+| `ai/qwen3.6` 35B-A3B (3B active) | 23 GB | The best all-rounder in this class. Use it if general Q&A matters more than coding. |
+| `ai/gemma4:12b` | 7.3 GB | Fits entirely on the GPU, so it's fast. Good for quick general questions. |
+| `ai/qwen3-coder-next` (80B, 3B active) | 48.5 GB | Scores about the same as Laguna for 2.5× the size, so not worth it. |
+| `ai/qwen4` 35B-A3B (3B active) | 36 GB | Newest Qwen, but heavy, and its coding scores aren't comparable yet. |
+| `ai/devstral-small-2` (24B dense) | 15.2 GB | About 3 GB spills to the CPU, so it's slow. |
+
+Most of these scores are vendor-reported. Check a model on your own tasks before relying on it.
+Docker Hub also has some tags that are far too small for their model (e.g. `ai/qwen4:35b-a3b-q8_0` at 2.9 GB).
+Compare a tag's size before pulling it.
+
+### Getting models
+
+```bash
+docker model pull ai/laguna-xs-2.1:q4_K_M      # the main model
+docker model pull ai/gemma4:12b                # optional: a small, fast model for general Q&A
+docker model pull hf.co/<user>/<repo>-GGUF     # any GGUF from Hugging Face
+docker model ls                                # what's downloaded
+docker model rm ai/gemma4:12b                  # delete one
+```
+
+Models are stored in a Docker volume on the root LV, so a reinstall loses them. Pull them again afterwards.
+
+### Context size
+
+An executor works through a plan over many steps, so it needs a large context window: 32K tokens or more.
+The context cache uses VRAM, which pushes more of the model into system RAM. Set the context size per model:
+
+```bash
+docker model configure --context-size 32768 ai/laguna-xs-2.1:q4_K_M
+```
+
+Raise it if long tasks lose track of the plan. Lower it if responses get too slow.
+
+### Chatting
+
+```bash
+docker model run ai/laguna-xs-2.1:q4_K_M "Write a bash one-liner that lists the 10 largest files under /var"
+docker model run ai/laguna-xs-2.1:q4_K_M      # interactive chat; /bye to quit
+```
+
+### Using it from agent tools
+
+Docker Model Runner only serves the model. For it to execute tasks, point an agent tool that supports
+tool calls at its OpenAI-compatible API: `http://localhost:12434/engines/v1`, with no API key.
+Use the model name that `docker model ls` shows.
+
+```bash
+curl http://localhost:12434/engines/v1/models
+
+curl http://localhost:12434/engines/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model": "ai/laguna-xs-2.1:q4_K_M", "messages": [{"role": "user", "content": "hello"}]}'
+```
+
+Give it small, explicit steps with clear success criteria, such as "make this test pass" or "run this command".
+Let the cloud model check the results.
+
+### Managing it
+
+```bash
+docker model ps                                # models loaded right now
+docker model unload ai/laguna-xs-2.1:q4_K_M    # free the VRAM and RAM
+docker model status                            # is the runner up?
+docker model logs                              # runner logs, e.g. when a model fails to load
+nvidia-smi                                     # check the model really is on the GPU
+```
+
+The dGPU stays powered while a model is loaded, which matters on battery. Unload models when you're done with them.
+
+With Laguna loaded, `nvidia-smi` should show about 11–12 GB in use. If it shows nothing while the model answers,
+the model is running entirely on the CPU. `docker model logs` should say why, and rerunning
+`ansible-playbook site.yml -K --tags ai` reinstalls the CUDA runner. Do the same if `docker model status` says the runner is missing.
 
 ## What's where
 
