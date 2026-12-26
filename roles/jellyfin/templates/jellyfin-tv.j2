@@ -1,0 +1,41 @@
+#!/bin/sh
+# Managed by Ansible (roles/jellyfin). Jellyfin for the Fire Stick on the TV.
+#   jellyfin-tv        start it (if needed) and print the address for the TV
+#   jellyfin-tv stop   stop it and let the laptop sleep again
+# Videos go in {{ jellyfin_media_dir }}.
+set -eu
+
+case "${1:-}" in
+    "") ;;
+    stop) systemctl stop jellyfin.service; exit 0 ;;
+    *) echo "usage: jellyfin-tv [stop]" >&2; exit 2 ;;
+esac
+
+systemctl start jellyfin.service
+
+# The first start, and the first after an upgrade, runs database migrations.
+echo "Waiting for Jellyfin ..."
+i=0
+until curl -fs -o /dev/null http://127.0.0.1:8096/health; do
+    i=$((i + 1))
+    if [ "$i" -ge 120 ]; then
+        echo "Jellyfin didn't come up; see 'sudo journalctl -u jellyfin'" >&2
+        exit 1
+    fi
+    sleep 1
+done
+
+# The address on the interface with the default route; asks the kernel only,
+# nothing is sent.
+address=$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+
+echo "On this laptop: http://localhost:8096"
+if [ -n "$address" ]; then
+    echo "On the TV:      http://$address:8096"
+else
+    echo "Not connected to a network, so the TV can't reach it." >&2
+fi
+echo "The laptop stays awake, even with the lid closed, until 'jellyfin-tv stop'."
+if [ "$(cat /sys/class/power_supply/AC/online 2>/dev/null)" = 0 ]; then
+    echo "Running on battery: plug it in." >&2
+fi

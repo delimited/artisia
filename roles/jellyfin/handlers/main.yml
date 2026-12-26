@@ -1,0 +1,6 @@
+---
+- name: Jellyfin next step
+  ansible.builtin.debug:
+    msg: >-
+      Run jellyfin-tv, then create the accounts and libraries at
+      http://localhost:8096. See "Watching on the TV" in README.md.

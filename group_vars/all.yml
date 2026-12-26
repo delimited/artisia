@@ -78,6 +78,12 @@ ai_webui_image: ghcr.io/open-webui/open-webui:main
 ai_webui_port: 3000
 ai_webui_data_dir: /home/open-webui
 
+# --- jellyfin ---
+jellyfin_packages:
+  - jellyfin   # server, web interface and its own ffmpeg build, Jellyfin repo
+# Films and Shows for the TV: /home has the space and survives reinstalls.
+jellyfin_media_dir: /home/media
+
 # --- devtools ---
 devtools_packages:
   - code             # VS Code, Microsoft repo

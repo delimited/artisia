@@ -1,0 +1,87 @@
+---
+# Jellyfin serves the videos in jellyfin_media_dir to the Fire Stick on the
+# living room TV. It runs on demand, started and stopped with jellyfin-tv.
+- name: Jellyfin apt repository
+  ansible.builtin.import_role:
+    name: extrepo
+  vars:
+    extrepo_repos: [jellyfin]
+
+- name: Install Jellyfin
+  ansible.builtin.apt:
+    name: "{{ jellyfin_packages }}"
+    state: present
+    update_cache: true
+  register: jellyfin_install
+  notify: Jellyfin next step
+
+# The package enables and starts the service when first installed, which would
+# leave an unconfigured setup wizard open to the network. Only stop it then,
+# so that a rerun doesn't interrupt a film. Upgrades don't start a disabled
+# service.
+- name: Don't start Jellyfin at boot
+  ansible.builtin.systemd_service:
+    name: jellyfin.service
+    enabled: false
+    state: "{{ 'stopped' if jellyfin_install is changed else omit }}"
+  ignore_errors: "{{ ansible_check_mode }}"  # unit won't exist yet in a dry run
+
+# Not in the user's home: that's 0700, so the jellyfin user can't read it.
+- name: Create the media directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ desktop_user }}"
+    group: "{{ desktop_user }}"
+    mode: "0755"
+  loop:
+    - "{{ jellyfin_media_dir }}"
+    - "{{ jellyfin_media_dir }}/Films"
+    - "{{ jellyfin_media_dir }}/Shows"
+
+# GNOME suspends after 45 idle minutes on mains and logind when the lid
+# closes; either would cut off a film. logind ignores plain sleep locks for
+# the lid, so handle-lid-switch has to be named too.
+- name: Install the stay-awake service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/jellyfin-awake.service
+    content: |
+      # Managed by Ansible
+      [Unit]
+      Description=Keep the laptop awake while Jellyfin runs
+      BindsTo=jellyfin.service
+      After=jellyfin.service
+
+      [Service]
+      ExecStart=/usr/bin/systemd-inhibit --what=idle:sleep:handle-lid-switch --mode=block --who=Jellyfin "--why=Serving video to the TV" /usr/bin/sleep infinity
+    mode: "0644"
+  register: jellyfin_awake_unit
+
+- name: Create the Jellyfin drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/jellyfin.service.d
+    state: directory
+    mode: "0755"
+
+# Separate from jellyfin.service.conf in the same directory, which belongs to
+# the package.
+- name: Start the stay-awake service with Jellyfin
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/jellyfin.service.d/stay-awake.conf
+    content: |
+      # Managed by Ansible
+      [Unit]
+      Wants=jellyfin-awake.service
+    mode: "0644"
+  register: jellyfin_awake_dropin
+
+- name: Reload systemd
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: jellyfin_awake_unit is changed or jellyfin_awake_dropin is changed
+
+- name: Install jellyfin-tv
+  ansible.builtin.template:
+    src: jellyfin-tv.j2
+    dest: /usr/local/bin/jellyfin-tv
+    mode: "0755"

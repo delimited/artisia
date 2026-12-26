@@ -86,6 +86,7 @@ Keep this repo **free of secrets** so it can stay public.
     `git -C ~/src/dotfiles remote set-url origin git@github.com:delimited/dotfiles.git`;
   - run `cr` once and log in (the clean-room Claude Code session keeps its own login).
 - Sign in to Claude Desktop, Firefox Sync, Thunderbird, Spotify.
+- Set up Jellyfin and the Fire Stick: see [Watching on the TV](#watching-on-the-tv-jellyfin).
 - Add the Brother DCP-L2627DW in *Settings → Printers* (driverless; scanning works in Document Scanner).
 - PIA VPN (optional): Linux installer from privateinternetaccess.com.
 
@@ -98,7 +99,7 @@ ansible-playbook site.yml -K --tags java     # one role
 ansible-playbook site.yml -K --check --diff  # dry run
 ```
 
-Roles: `base`, `nvidia`, `java`, `docker`, `ai`, `devtools`, `dotfiles`, `desktop`
+Roles: `base`, `nvidia`, `java`, `docker`, `ai`, `jellyfin`, `devtools`, `dotfiles`, `desktop`
 (plus `extrepo`, which the others import to add their apt repos).
 Package lists live in `group_vars/all.yml`. That's usually the only file to edit.
 GNOME defaults (dark style, window buttons, enabled extensions, terminal fonts) are in `gnome_settings` there.
@@ -331,6 +332,60 @@ With Laguna loaded, `nvidia-smi` should show about 11.1 GB in use. If it shows n
 the model is running entirely on the CPU. `docker model logs` should say why, and rerunning
 `ansible-playbook site.yml -K --tags ai` reinstalls the CUDA runner. Do the same if `docker model status` says the runner is missing.
 
+## Watching on the TV (Jellyfin)
+
+[Jellyfin](https://jellyfin.org) serves the videos in `/home/media` to the Fire Stick in the living room, so the
+normal TV remote works and no HDMI cable is needed. It only plays video files; for Netflix, iPlayer and so on,
+use the Fire Stick's own apps.
+
+```bash
+jellyfin-tv         # start it (if needed) and print the address for the TV
+jellyfin-tv stop    # stop it and let the laptop sleep again
+```
+
+Both may ask for your password. Each time: plug the laptop in, run `jellyfin-tv`, and leave it somewhere ventilated
+(the lid can be closed). Then open Jellyfin on the TV. Run `jellyfin-tv stop` afterwards.
+
+### Adding videos
+
+Copy them from a USB drive or your downloads into `/home/media`. These names let Jellyfin find the artwork:
+
+```
+/home/media/Films/Paddington (2014)/Paddington (2014).mkv
+/home/media/Shows/Bluey (2018)/Season 01/Bluey S01E01.mkv
+```
+
+If new videos don't appear, choose *Dashboard → Libraries → Scan All Libraries*.
+
+### Setting up the server (once, and after a reinstall)
+
+1. Run `ansible-playbook site.yml -K --tags jellyfin`, then `jellyfin-tv`.
+2. Open <http://localhost:8096> and follow the wizard:
+   - create your admin account with a proper password;
+   - add a *Movies* library for `/home/media/Films` and a *Shows* library for `/home/media/Shows`;
+   - leave remote connections allowed, because the TV counts as one.
+3. In *Dashboard → Users*, add a `kids` user without admin rights. Without a password it's easier to use from the
+   remote, but anyone on the Wi-Fi can then sign in as `kids` too.
+4. If some videos stutter, choose Intel QuickSync (QSV) in *Dashboard → Playback → Transcoding*.
+
+### Setting up the Fire Stick (once)
+
+1. Connect it to the same Wi-Fi as the laptop, not a guest network.
+2. Install **Jellyfin for Fire TV** from the Appstore. It needs a Fire OS stick (*Settings → My Fire TV → About*);
+   Vega OS ones can't run it.
+3. Open it and pick `artisia`. If it isn't listed, enter the address `jellyfin-tv` printed.
+4. Sign in as `kids`.
+
+### Good to know
+
+- **The laptop can't sleep while Jellyfin runs**, on battery too: `jellyfin-awake.service` blocks idle and lid-close suspend.
+- **The TV can't connect any more?** Check that both are on the same Wi-Fi and run `jellyfin-tv` again. If the address
+  has changed, enter the new one in the app, and reserve the laptop's address in the router to stop it changing.
+- **It's open to the home network** (port 8096) while it runs, protected only by the Jellyfin accounts. Don't start it on
+  public Wi-Fi.
+- **Videos survive a reinstall, accounts and watch history don't**: those are in `/var/lib/jellyfin` and `/etc/jellyfin` on root.
+- Logs: `sudo journalctl -u jellyfin`.
+
 ## What's where
 
 Third-party apt repos come from Debian's [extrepo](https://salsa.debian.org/extrepo-team/extrepo-data)
@@ -343,6 +398,7 @@ list (extrepo name in brackets). If a vendor rotates its key, run `sudo extrepo 
 | Docker CE, Docker Compose, Docker Model Runner | download.docker.com (`docker-ce`) |
 | Open WebUI (`chat-local`) | ghcr.io/open-webui/open-webui, `main` tag, pulled on first start |
 | NVIDIA Container Toolkit | developer.download.nvidia.com (`nvidia-cuda`) |
+| Jellyfin (`jellyfin-tv`) | repo.jellyfin.org (`jellyfin`) |
 | VS Code | packages.microsoft.com (`vscode`) |
 | Claude Desktop | downloads.claude.ai (`anthropic-claude-desktop`) |
 | Claude Code CLI | downloads.claude.ai, stable channel (`anthropic-claude-code`) |
