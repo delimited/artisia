@@ -404,7 +404,7 @@ list (extrepo name in brackets). If a vendor rotates its key, run `sudo extrepo 
 | Claude Code CLI | downloads.claude.ai, stable channel (`anthropic-claude-code`) |
 | GitHub CLI (`gh`) | cli.github.com (`github-cli`) |
 | Firefox | packages.mozilla.org, pinned over ESR (`mozilla`) |
-| Spotify, Foliate, Papers | Flathub |
+| Spotify, Foliate, Papers, Flatseal, VLC, LocalSend | Flathub |
 | IntelliJ | JetBrains Toolbox |
 | Shell, git and Claude Code config | [delimited/dotfiles](https://github.com/delimited/dotfiles) in `~/src/dotfiles`, linked with Stow |
 | Knowledge base, Claude Code router and skills | delimited/brain (private) in `~/src/brain`, linked with Stow |
