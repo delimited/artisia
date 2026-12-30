@@ -180,6 +180,23 @@
     method: system
     state: present
 
+# For scripted, headless use.
+- name: Add a 'blender' command
+  become: true
+  become_user: "{{ desktop_user }}"
+  block:
+    - name: Create the user bin directory for Blender
+      ansible.builtin.file:
+        path: "{{ desktop_home }}/.local/bin"
+        state: directory
+        mode: "0755"
+
+    - name: Install the Blender wrapper
+      ansible.builtin.copy:
+        src: blender
+        dest: "{{ desktop_home }}/.local/bin/blender"
+        mode: "0755"
+
 # Flatpak apps can't use the host's NVIDIA libraries, only a Flathub GL
 # extension built for the exact driver version. 'flatpak update' adds it, but
 # this role only installs, so a driver update would leave Flatpaks without

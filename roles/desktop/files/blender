@@ -1,0 +1,6 @@
+#!/bin/sh
+# Managed by Ansible
+# Blender is a Flatpak, so it has no 'blender' command of its own, and its /tmp
+# is private unless shared. Without --python-exit-code, a script that crashes
+# still exits 0 and a batch carries on.
+exec flatpak run --filesystem=/tmp org.blender.Blender --python-exit-code 1 "$@"

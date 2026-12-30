@@ -88,6 +88,9 @@ Keep this repo **free of secrets** so it can stay public.
 - Sign in to Claude Desktop, Firefox Sync, Thunderbird, Spotify.
 - Set up Jellyfin and the Fire Stick: see [Watching on the TV](#watching-on-the-tv-jellyfin).
 - Add the Brother DCP-L2627DW in *Settings → Printers* (driverless; scanning works in Document Scanner).
+- Blender: in *Edit → Preferences → System → Cycles Render Devices*, choose *OptiX* and tick the RTX card, then set
+  *Render → Device* to *GPU Compute* in each scene that uses Cycles. A loaded local model takes most of the 12 GB of
+  VRAM, so free it first with `docker model unload ai/laguna-xs-2.1:q4_K_M`.
 - PIA VPN (optional): Linux installer from privateinternetaccess.com.
 
 ## Day-to-day
@@ -332,6 +335,31 @@ With Laguna loaded, `nvidia-smi` should show about 11.1 GB in use. If it shows n
 the model is running entirely on the CPU. `docker model logs` should say why, and rerunning
 `ansible-playbook site.yml -K --tags ai` reinstalls the CUDA runner. Do the same if `docker model status` says the runner is missing.
 
+## Blender from the shell
+
+`blender` runs the Flatpak, so scripts can generate assets without opening a window:
+
+```bash
+blender -b --factory-startup --python make_assets.py -- ~/assets      # your script's own arguments follow '--'
+```
+
+`-b` means no window, and `--factory-startup` ignores your saved settings, so every run starts the same. A script
+that raises an error makes `blender` exit with status 1. To render with Cycles on the GPU, the script has to
+select it, because factory settings use the CPU:
+
+```python
+import bpy
+prefs = bpy.context.preferences.addons["cycles"].preferences
+prefs.compute_device_type = "OPTIX"
+prefs.refresh_devices()
+for device in prefs.devices:
+    device.use = device.type == "OPTIX"
+bpy.context.scene.render.engine = "CYCLES"
+bpy.context.scene.cycles.device = "GPU"
+```
+
+Unload any local model first (`docker model unload ai/laguna-xs-2.1:q4_K_M`): it takes most of the VRAM.
+
 ## Watching on the TV (Jellyfin)
 
 [Jellyfin](https://jellyfin.org) serves the videos in `/home/media` to the Fire Stick in the living room, so the
@@ -404,7 +432,7 @@ list (extrepo name in brackets). If a vendor rotates its key, run `sudo extrepo 
 | Claude Code CLI | downloads.claude.ai, stable channel (`anthropic-claude-code`) |
 | GitHub CLI (`gh`) | cli.github.com (`github-cli`) |
 | Firefox | packages.mozilla.org, pinned over ESR (`mozilla`) |
-| Spotify, Foliate, Papers, Flatseal, VLC, LocalSend | Flathub |
+| Spotify, Foliate, Papers, Flatseal, VLC, LocalSend, Blender | Flathub |
 | IntelliJ | JetBrains Toolbox |
 | Shell, git and Claude Code config | [delimited/dotfiles](https://github.com/delimited/dotfiles) in `~/src/dotfiles`, linked with Stow |
 | Knowledge base, Claude Code router and skills | delimited/brain (private) in `~/src/brain`, linked with Stow |
